@@ -14,7 +14,7 @@ public sealed class BookCopy
         Isbn = isbn;
     }
 
-    // Єдиний спосіб створити примірник: усі перевірки тут.
+    // Єдиний спосіб створити примірник: усі перевірки аргументів тут.
     public static BookCopy Create(string id, string isbn)
     {
         if (string.IsNullOrWhiteSpace(id))
@@ -28,7 +28,7 @@ public sealed class BookCopy
     public void Issue()
     {
         if (IsIssued)
-            throw new InvalidOperationException(
+            throw new DomainException(
                 $"Примірник {Id} вже виданий, повторна видача неможлива");
 
         IsIssued = true;
@@ -37,17 +37,18 @@ public sealed class BookCopy
     public void Return()
     {
         if (!IsIssued)
-            throw new InvalidOperationException(
+            throw new DomainException(
                 $"Примірник {Id} не був виданий, повертати нічого");
 
         IsIssued = false;
     }
 
-    // Мапінг у формат DTO і назад: знадобиться сховищу.
+    // Мапінг у формат DTO і назад: знадобиться сховищу й асинхронному імпортеру.
     public BookCopyDto ToDto() => new(Id, Isbn, IsIssued);
 
     public static BookCopy FromDto(BookCopyDto dto)
     {
+        ArgumentNullException.ThrowIfNull(dto);
         BookCopy copy = Create(dto.Id, dto.Isbn); // ті самі перевірки, що й при створенні
         if (dto.IsIssued)
             copy.Issue();

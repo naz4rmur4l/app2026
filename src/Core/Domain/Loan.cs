@@ -27,7 +27,7 @@ public sealed class Loan
         ArgumentNullException.ThrowIfNull(copy);
 
         Loan loan = Create(id, copy.Id, readerId, issuedOn);
-        copy.Issue(); // кидає InvalidOperationException, якщо примірник уже виданий
+        copy.Issue(); // кидає DomainException, якщо примірник уже виданий
         return loan;
     }
 
@@ -40,11 +40,11 @@ public sealed class Loan
             throw new ArgumentException(
                 $"Видача {Id} стосується примірника {CopyId}, а не {copy.Id}", nameof(copy));
         if (IsClosed)
-            throw new InvalidOperationException(
+            throw new DomainException(
                 $"Видача {Id} вже закрита {ReturnedOn:yyyy-MM-dd}, повторно закрити не можна");
         EnsureNotBeforeIssue(returnedOn);
 
-        copy.Return();            // може кинути виняток, але ще до зміни ReturnedOn
+        copy.Return();            // може кинути DomainException, але ще до зміни ReturnedOn
         ReturnedOn = returnedOn;
     }
 
@@ -52,6 +52,7 @@ public sealed class Loan
 
     public static Loan FromDto(LoanDto dto)
     {
+        ArgumentNullException.ThrowIfNull(dto);
         Loan loan = Create(dto.Id, dto.CopyId, dto.ReaderId, dto.IssuedOn);
         if (dto.ReturnedOn is DateOnly returnedOn)
         {

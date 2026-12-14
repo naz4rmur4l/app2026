@@ -23,11 +23,15 @@
       src/
         Core/
           Abstractions/  ILibraryStore      # контракт сховища (лаб. 5)
+                        IBookCopyImporter.cs            # асинхронний контракт імпорту (лаб. 8)
+                        IBookCopyImporter.cs            # асинхронний контракт імпорту (лаб. 8)
           Domain/        BookCopy, Loan     # сутності з інваріантами (лаб. 4)
           Dto/           BookDto, BookCopyDto, LoanDto, ImportResult<T>
           Import/        BookCsvImporter    # імпорт CSV (лаб. 3)
           Services/      LendingService     # бізнес-операції, подія Changed (лаб. 5, 6)
           Events/        LibraryChangeKind, LibraryChangedEventArgs  # події (лаб. 6)
+          DomainException.cs                           # власний доменний виняток (лаб. 8)
+          DomainException.cs                           # власний доменний виняток (лаб. 8)
           Reports/       ReportService, ReaderLine, OverdueLine, GroupSummary  # звіти LINQ (лаб. 7)
           Storage/       InMemoryLibraryStore, FileLibraryStore
           EnvironmentInfo.cs
@@ -154,3 +158,57 @@ Records із лабораторної 3 та нові `BookCopyDto` і `LoanDto`
     dotnet run --project src/Cli                      # сценарії лаб. 5 і 6 (подія, лог)
 
 Прапорець `--file` не вважається назвою звіту: `-- report-sum --file` читає дані з файлового сховища.
+
+## Лабораторна 8: async/await, скасування, доменні винятки, unit-тести Core
+
+- **Доменні винятки (`DomainException`):** порушення бізнес-правил (повторна видача, повернення невиданого примірника, закриття закритої видачі, невалідний запис при імпорті) кидають `DomainException`, тоді як перевірки вхідних аргументів лишаються `ArgumentException` / `ArgumentNullException` / `ArgumentOutOfRangeException`.
+- **Асинхронний імпорт (`IBookCopyImporter` / `JsonBookCopyImporter`):** використовує `FileStream(..., useAsync: true)` та `JsonSerializer.DeserializeAsync(..., cancellationToken: ct)` без блокувальних `.Result` / `.Wait()` і без `Task.Run`.
+- **Кооперативне скасування:** `CancellationToken` передається з `Cli` (`Console.CancelKeyPress` / `--timeout`) через `LendingService.ImportAsync` у `JsonBookCopyImporter.LoadAsync`, де перевіряється у циклі через `ct.ThrowIfCancellationRequested()`.
+- **Unit-тести (`tests/Core.Tests`):** xUnit-проєкт посилається лише на `Core` і використовує `InMemoryLibraryStore` (а також тимчасові файли в `Path.GetTempPath()`, що видаляються у `finally`).
+
+### Запуск тестів та перевірка скасування
+
+    dotnet test
+    dotnet run --project src/Cli -- import-json
+    dotnet run --project src/Cli -- import-json --timeout
+
+## Лабораторна 9: Шляхи, JSON, конфігурація, Secrets
+
+### Профілі та джерела конфігурації
+
+Порядок підключення джерел у `src/Cli/Program.cs`:
+1. `appsettings.json` (базові налаштування, у Git, без секретів).
+2. `appsettings.{Environment}.json` (середовище визначається через `CROSSAPP_ENVIRONMENT`, за замовчуванням `Development`; `appsettings.Development.json` задає детальніший рівень логування `Information`).
+3. `user-secrets` (`dotnet user-secrets init --project src/Cli` — зберігається поза репозиторієм у профілі користувача).
+4. Змінні середовища з префіксом `CROSSAPP_` (вкладені ключі записуються через `__`, наприклад `CROSSAPP_Storage__DataPath`) та окрема змінна `CROSSAPP_DATA_PATH`.
+5. Аргументи командного рядка (`--Storage:DataPath=...`).
+
+### Таблиця ключів конфігурації
+
+| Ключ конфігурації | Змінна середовища / приклад | Призначення |
+|---|---|---|
+| `EnvironmentName` | `CROSSAPP_ENVIRONMENT` | Назва профілю (`Development` / `Production`) |
+| `Logging:MinimumLevel` | `CROSSAPP_Logging__MinimumLevel` | Мінімальний рівень логування |
+| `Storage:DataPath` | `CROSSAPP_Storage__DataPath` або `CROSSAPP_DATA_PATH` | Каталог даних (відносний до `AppContext.BaseDirectory` або абсолютний) |
+| `Storage:FileName` | `CROSSAPP_Storage__FileName` | Назва JSON-файлу сховища (`catalog.json`) |
+| `Library:LoanDays` | `CROSSAPP_Library__LoanDays` | Строк видачі в днях |
+| `Integration:ApiKey` | `CROSSAPP_Integration__ApiKey` або `dotnet user-secrets` | Секретний ключ інтеграції (не зберігати в `appsettings.json` і Git) |
+
+### Приклади запусків (bash та PowerShell)
+
+**bash:**
+```bash
+dotnet user-secrets init --project src/Cli
+dotnet user-secrets set "Integration:ApiKey" "local-dev-key" --project src/Cli
+CROSSAPP_DATA_PATH=/tmp/crossapp-data dotnet run --project src/Cli -- export
+dotnet test
+```
+
+**PowerShell:**
+```powershell
+dotnet user-secrets init --project src/Cli
+dotnet user-secrets set "Integration:ApiKey" "local-dev-key" --project src/Cli
+$env:CROSSAPP_DATA_PATH = "C:\temp\crossapp-data"
+dotnet run --project src/Cli -- export
+dotnet test
+```

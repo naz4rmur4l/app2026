@@ -28,8 +28,8 @@ public sealed class LendingService(ILibraryStore store)
     public Loan IssueCopy(string copyId, string readerId, DateOnly issuedOn)
     {
         var copy = _store.GetById(copyId)
-            ?? throw new InvalidOperationException($"Немає примірника з id={copyId}.");
-        var loan = Loan.Open(Guid.NewGuid().ToString("N")[..8], copy, readerId, issuedOn); // інваріант може кинути виняток: тоді події не буде
+            ?? throw new DomainException($"Немає примірника з id={copyId}.");
+        var loan = Loan.Open(Guid.NewGuid().ToString("N")[..8], copy, readerId, issuedOn); // інваріант може кинути DomainException: тоді події не буде
         _store.Update(copy);
         OnChanged(new LibraryChangedEventArgs(copy.Id, LibraryChangeKind.CopyIssued,
             loan.ReaderId, issuedOn.AddDays(LoanDays)));
@@ -39,10 +39,35 @@ public sealed class LendingService(ILibraryStore store)
     public void ReturnCopy(string copyId)
     {
         var copy = _store.GetById(copyId)
-            ?? throw new InvalidOperationException($"Немає примірника з id={copyId}.");
+            ?? throw new DomainException($"Немає примірника з id={copyId}.");
         copy.Return();
         _store.Update(copy);
         OnChanged(new LibraryChangedEventArgs(copy.Id, LibraryChangeKind.CopyReturned));
+    }
+
+    // ЛР 8: асинхронний імпорт із ручним DI (імпортер приходить параметром) та кооперативним скасуванням.
+    public async Task<int> ImportAsync(
+        IBookCopyImporter importer,
+        string path,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(importer);
+
+        var items = await importer.LoadAsync(path, ct);
+        var added = 0;
+
+        foreach (var item in items)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_store.GetById(item.Id) is not null)
+                continue; // ідемпотентність імпорту
+
+            _store.Add(item);
+            OnChanged(new LibraryChangedEventArgs(item.Id, LibraryChangeKind.BookAdded));
+            added++;
+        }
+
+        return added;
     }
 
     public IReadOnlyList<BookCopy> All() => _store.List();
